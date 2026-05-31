@@ -1,77 +1,39 @@
-from fastapi import APIRouter, HTTPException, status
+from uuid import UUID
 
-from app.database import execute_one, fetch_one
-from app.schemas.video_schema import ReviewDecisionRequest
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
+from app.core.database import get_db
+from app.schemas.review_schema import ReviewDecisionRequest, ReviewDecisionResponse
+from app.services.review_service import save_reviewer_decision
 
 router = APIRouter(prefix="/reviews", tags=["Reviews"])
 
 
-@router.post("/{video_id}/decision")
-def submit_review_decision(video_id: str, payload: ReviewDecisionRequest):
+@router.post(
+    "/{video_id}/decision",
+    response_model=ReviewDecisionResponse,
+    summary="Submit keputusan reviewer",
+    description=(
+        "Reviewer manusia memberikan keputusan akhir setelah dummy detector selesai. "
+        "Nilai valid: confirmed_fake, confirmed_real, uncertain, rejected."
+    ),
+)
+def submit_review_decision(
+    video_id: UUID,
+    payload: ReviewDecisionRequest,
+    db: Session = Depends(get_db),
+):
     """
-    Reviewer memberi keputusan akhir terhadap video.
-
-    Keputusan:
-    - real
-    - fake
-    - uncertain
+    Urutan pipeline:
+    1. Upload  → POST /videos/upload
+    2. Detect  → POST /videos/{video_id}/detect
+    3. Review  → POST /reviews/{video_id}/decision  ← endpoint ini
+    4. Submit  → POST /blockchain/{video_id}/metadata + /submit
     """
-
-    video = fetch_one(
-        """
-        SELECT *
-        FROM videos
-        WHERE video_id = %s;
-        """,
-        (video_id,),
+    return save_reviewer_decision(
+        db=db,
+        video_id=str(video_id),
+        reviewer_decision=payload.reviewer_decision,
+        reviewer_note=payload.reviewer_note,
     )
-
-    if not video:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Video tidak ditemukan."
-        )
-
-    if video["detection_status"] != "completed":
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Deteksi belum selesai. Jalankan endpoint /videos/{video_id}/detect terlebih dahulu."
-        )
-
-    update_sql = """
-    UPDATE videos
-    SET
-        review_status = 'completed',
-        review_decision = %s,
-        reviewer_notes = %s,
-        updated_at = NOW()
-    WHERE video_id = %s
-    RETURNING
-        video_id,
-        cid,
-        sha256_hash,
-        detection_status,
-        detection_label,
-        detection_confidence,
-        review_status,
-        review_decision,
-        reviewer_notes,
-        blockchain_status,
-        updated_at;
-    """
-
-    updated = execute_one(
-        update_sql,
-        (
-            payload.decision.value,
-            payload.notes,
-            video_id,
-        ),
-    )
-
-    return {
-        "success": True,
-        "message": "Keputusan reviewer berhasil disimpan.",
-        "data": updated,
-    }

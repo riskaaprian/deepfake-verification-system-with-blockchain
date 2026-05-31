@@ -70,3 +70,12 @@ class VideoMetadataResponse(BaseModel):
     review_decision: Optional[str]
     blockchain_status: str
     blockchain_tx_signature: Optional[str]
+
+class VideoUploadResponse(BaseModel):
+    video_id: UUID
+    original_filename: str
+    sha256_hash: str
+    ipfs_cid: Optional[str] = None
+    ipfs_gateway_url: Optional[str] = None
+    status: str
+    message: str
