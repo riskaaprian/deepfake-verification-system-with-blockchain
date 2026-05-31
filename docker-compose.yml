@@ -11,6 +11,7 @@ services:
     volumes:
       - ./app:/app/app
       - ./storage:/app/storage
+      - ./wallets/devnet.json:/keys/devnet.json:ro
     depends_on:
       - postgres
       - ipfs
